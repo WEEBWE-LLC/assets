@@ -1,0 +1,84 @@
+:root {
+  --weebwe-brand: #0094FE;
+  --weebwe-white: #FFFFFF;
+  --weebwe-ink: #0F172A;
+  --weebwe-muted: #475569;
+  --weebwe-surface: rgba(255, 255, 255, 0.92);
+  --weebwe-border: rgba(15, 23, 42, 0.1);
+  --weebwe-header-h: 56px;
+  --weebwe-dock-h: 68px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--weebwe-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.weebwe-screen {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.weebwe-login-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1.5px solid var(--weebwe-white);
+  background: var(--weebwe-brand);
+  color: var(--weebwe-white);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: 0 0 0 1.5px var(--weebwe-brand);
+  transition: transform 0.14s ease, filter 0.18s ease;
+}
+
+.weebwe-login-btn:hover {
+  filter: brightness(0.95);
+}
+
+.weebwe-login-btn:active {
+  transform: scale(0.96);
+}
+
+.weebwe-login-btn__mark {
+  width: 42px;
+  height: 42px;
+  margin: 0 1ch;
+  border-radius: 999px;
+  border: 2px solid var(--weebwe-brand);
+  background: var(--weebwe-white);
+  color: var(--weebwe-brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1.5px var(--weebwe-white);
+}
+
+.weebwe-login-btn__mark svg,
+.weebwe-login-btn__mark img {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+
