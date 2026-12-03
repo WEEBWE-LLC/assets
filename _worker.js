@@ -1,5 +1,6 @@
 const ALLOWED_HOSTS = new Set([
   'gowid.weebwe.com',
+  'my.weebwe.com',
   'assets.weebwe.com',
   'app.weebwe.com'
 ]);
@@ -43,13 +44,15 @@ function isPublicAssetPath(pathname) {
   return pathname.startsWith('/brand/') || pathname === '/ui/weebwe-login-btn.js';
 }
 
-function forbiddenPage() {
+function errorPage(status = 403, subtitle = 'WEEBWE') {
+  const safeCode = String(Number(status) || 500);
+  const safeSub = String(subtitle || 'WEEBWE').replace(/[<>&"']/g, '');
   const html = `<!DOCTYPE html>
 <html lang="uk">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>403 — WEEBWE</title>
+  <title>${safeCode} — WEEBWE</title>
   <style>
     :root {
       --ww-blue: #0094FE;
@@ -69,7 +72,7 @@ function forbiddenPage() {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    .ww-403 {
+    .ww-err {
       height: 100dvh;
       width: 100%;
       display: flex;
@@ -80,7 +83,7 @@ function forbiddenPage() {
       padding: 24px;
       text-align: center;
     }
-    .ww-403__badge {
+    .ww-err__badge {
       width: 96px;
       height: 96px;
       border-radius: 28px;
@@ -91,24 +94,24 @@ function forbiddenPage() {
       justify-content: center;
       box-shadow: 0 20px 44px -12px rgba(0, 32, 74, 0.35);
     }
-    .ww-403__badge svg {
+    .ww-err__badge svg {
       width: 64px;
       height: 64px;
       display: block;
     }
-    .ww-403__code {
+    .ww-err__code {
       font-size: clamp(56px, 12vw, 92px);
       font-weight: 800;
       letter-spacing: -0.04em;
       line-height: 1;
     }
-    .ww-403__label {
+    .ww-err__label {
       font-size: 16px;
       font-weight: 600;
       opacity: 0.92;
       letter-spacing: 0.02em;
     }
-    .ww-403__btn {
+    .ww-err__btn {
       margin-top: 6px;
       display: inline-flex;
       align-items: center;
@@ -125,18 +128,18 @@ function forbiddenPage() {
       text-decoration: none;
       transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
     }
-    .ww-403__btn:hover {
+    .ww-err__btn:hover {
       background: var(--ww-white);
       color: var(--ww-blue);
     }
-    .ww-403__btn:active {
+    .ww-err__btn:active {
       transform: scale(0.97);
     }
   </style>
 </head>
 <body>
-  <main class="ww-403">
-    <div class="ww-403__badge" aria-hidden="true">
+  <main class="ww-err">
+    <div class="ww-err__badge" aria-hidden="true">
       <svg viewBox="0 0 512 512" fill="currentColor">
         <g transform="translate(256, 256) scale(0.78) translate(-500, -492.5)">
           <path d="M 191.72 325 H 271.62 A 48 48 0 0 1 314.56 351.54 L 435.83 594.09 A 49 49 0 0 1 348.17 637.91 Z"/>
@@ -146,72 +149,84 @@ function forbiddenPage() {
         </g>
       </svg>
     </div>
-    <div class="ww-403__code">403</div>
-    <div class="ww-403__label">WEEBWE</div>
-    <a class="ww-403__btn" href="https://weebwe.com">weebwe.com</a>
+    <div class="ww-err__code">${safeCode}</div>
+    <div class="ww-err__label">${safeSub}</div>
+    <a class="ww-err__btn" href="https://weebwe.com">weebwe.com</a>
   </main>
 </body>
 </html>`;
 
   return new Response(html, {
-    status: 403,
+    status: Number(status) || 500,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
     }
   });
 }
 
 export default {
   async fetch(request, env) {
-    const corsOrigin = resolveCorsOrigin(request);
+    try {
+      const corsOrigin = resolveCorsOrigin(request);
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          'Access-Control-Allow-Origin': corsOrigin,
-          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-          'Access-Control-Allow-Credentials': 'true',
-          'Vary': 'Origin'
+      if (request.method === 'OPTIONS') {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'Access-Control-Allow-Origin': corsOrigin,
+            'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+            'Access-Control-Allow-Credentials': 'true',
+            'Vary': 'Origin'
+          }
+        });
+      }
+
+      const url = new URL(request.url);
+      const path = url.pathname;
+      const dest = request.headers.get('Sec-Fetch-Dest') || '';
+      const accept = request.headers.get('Accept') || '';
+
+      if (isPublicAssetPath(path)) {
+        const res = await env.ASSETS.fetch(request);
+        if (res.status >= 400) {
+          return errorPage(res.status, 'WEEBWE');
         }
-      });
-    }
+        const headers = new Headers(res.headers);
+        headers.set('Access-Control-Allow-Origin', '*');
+        return new Response(res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers
+        });
+      }
 
-    const url = new URL(request.url);
-    const path = url.pathname;
-    const dest = request.headers.get('Sec-Fetch-Dest') || '';
-    const accept = request.headers.get('Accept') || '';
+      const isDirectNavigation =
+        dest === 'document' || (dest === '' && accept.includes('text/html'));
 
-    if (isPublicAssetPath(path)) {
+      if (isDirectNavigation || !hasAllowedSource(request)) {
+        return errorPage(403, 'WEEBWE');
+      }
+
       const res = await env.ASSETS.fetch(request);
+      if (res.status >= 400) {
+        return errorPage(res.status, 'WEEBWE');
+      }
+
       const headers = new Headers(res.headers);
-      headers.set('Access-Control-Allow-Origin', '*');
+      headers.set('Access-Control-Allow-Origin', corsOrigin);
+      headers.set('Access-Control-Allow-Credentials', 'true');
+      headers.set('Vary', 'Origin, Referer, Sec-Fetch-Dest');
+
       return new Response(res.body, {
         status: res.status,
         statusText: res.statusText,
         headers
       });
+    } catch {
+      return errorPage(500, 'WEEBWE');
     }
-
-    const isDirectNavigation =
-      dest === 'document' || (dest === '' && accept.includes('text/html'));
-
-    if (isDirectNavigation || !hasAllowedSource(request)) {
-      return forbiddenPage();
-    }
-
-    const res = await env.ASSETS.fetch(request);
-    const headers = new Headers(res.headers);
-    headers.set('Access-Control-Allow-Origin', corsOrigin);
-    headers.set('Access-Control-Allow-Credentials', 'true');
-    headers.set('Vary', 'Origin, Referer, Sec-Fetch-Dest');
-
-    return new Response(res.body, {
-      status: res.status,
-      statusText: res.statusText,
-      headers
-    });
   }
 };
