@@ -1,20 +1,16 @@
 (function () {
   const ASSETS_BASE = 'https://assets.weebwe.com';
   const APP_BASE = 'https://app.weebwe.com';
-  const SSO_ORIGIN = 'https://sso.weebwe.com';
+  const GOWID_ORIGIN = 'https://gowid.weebwe.com';
+  const MY_ORIGIN = 'https://my.weebwe.com';
   const SESSION_KEY = 'weebwe_sso_session';
 
   function readSession() {
     try {
       if (window.WeebweAuth && typeof window.WeebweAuth.getSession === 'function') {
         const s = window.WeebweAuth.getSession();
-        if (s && (s.token || s.user || s.email || s.username)) return s;
+        if (s && (s.idToken || s.token || s.user || s.login)) return s;
       }
-    } catch {}
-
-    try {
-      const m = document.cookie.match(/(?:^|;\s*)weebwe_sso_session=([^;]+)/);
-      if (m) return JSON.parse(decodeURIComponent(m[1]));
     } catch {}
 
     try {
@@ -27,29 +23,21 @@
 
   function logoutSession() {
     try {
-      if (window.WeebweAuth && typeof window.WeebweAuth.clearSession === 'function') {
-        window.WeebweAuth.clearSession();
+      if (window.WeebweAuth && typeof window.WeebweAuth.signOut === 'function') {
+        window.WeebweAuth.signOut();
         return;
       }
     } catch {}
-
     try { localStorage.removeItem(SESSION_KEY); } catch {}
-    try {
-      document.cookie = `${SESSION_KEY}=; Path=/; Max-Age=0; Secure; SameSite=Lax`;
-      const host = window.location.hostname;
-      if (host === 'weebwe.com' || host.endsWith('.weebwe.com')) {
-        document.cookie = `${SESSION_KEY}=; Domain=.weebwe.com; Path=/; Max-Age=0; Secure; SameSite=Lax`;
-      }
-    } catch {}
   }
 
   function getUserLabel(session) {
-    if (!session || typeof session !== 'object') return 'WEEBWE ID';
+    if (!session || typeof session !== 'object') return 'Go ID';
     const u = session.user || session;
+    if (u.login) return `@${String(u.login).replace(/^@+/, '')}`;
+    if (u.handle) return `@${String(u.handle).replace(/^@+/, '')}`;
     if (u.username) return `@${String(u.username).replace(/^@+/, '')}`;
-    if (u.name) return String(u.name);
-    if (u.email) return String(u.email);
-    return 'WEEBWE ID';
+    return 'Go ID';
   }
 
   function getUserInitial(session) {
@@ -87,6 +75,7 @@
       this._onDocClick = this._handleDocClick.bind(this);
       this._onKeyDown = this._handleKeyDown.bind(this);
       this._onStorage = this._handleStorage.bind(this);
+      this._onAuthChange = () => this._refreshAuth();
     }
 
     connectedCallback() {
@@ -95,6 +84,7 @@
       document.addEventListener('click', this._onDocClick);
       document.addEventListener('keydown', this._onKeyDown);
       window.addEventListener('storage', this._onStorage);
+      window.addEventListener('weebwe-auth-change', this._onAuthChange);
       window.addEventListener('focus', () => this._refreshAuth());
     }
 
@@ -102,6 +92,7 @@
       document.removeEventListener('click', this._onDocClick);
       document.removeEventListener('keydown', this._onKeyDown);
       window.removeEventListener('storage', this._onStorage);
+      window.removeEventListener('weebwe-auth-change', this._onAuthChange);
     }
 
     attributeChangedCallback() {
@@ -156,21 +147,17 @@
     }
 
     _triggerLogin() {
-      const project = (this.getAttribute('project') || 'public').trim();
+      const project = (this.getAttribute('project') || 'weebwe').trim();
       if (window.WeebweAuth && typeof window.WeebweAuth.signIn === 'function') {
         window.WeebweAuth.signIn(project, (payload) => {
           this._session = payload || readSession();
           this._render();
           this._loadMenu();
-          this.dispatchEvent(new CustomEvent('weebwe-auth-change', {
-            bubbles: true,
-            detail: { authenticated: true, session: this._session }
-          }));
         });
         return;
       }
-      const ret = encodeURIComponent(window.location.href);
-      window.location.assign(`${SSO_ORIGIN}/auth/?client_id=${encodeURIComponent(project)}&redirect_uri=${ret}`);
+      const lang = (document.documentElement.lang || 'uk').toLowerCase();
+      window.location.assign(`${GOWID_ORIGIN}/?project=${encodeURIComponent(project)}&lang=${encodeURIComponent(lang)}`);
     }
 
     _triggerLogout() {
@@ -180,10 +167,6 @@
       this._drawerOpen = false;
       this._render();
       this._loadMenu();
-      this.dispatchEvent(new CustomEvent('weebwe-auth-change', {
-        bubbles: true,
-        detail: { authenticated: false, session: null }
-      }));
     }
 
     _syncDrawerButton() {
@@ -238,17 +221,18 @@
             </button>
             <div class="ww-profile-menu${this._profileOpen ? ' is-open' : ''}" data-panel="profile">
               <div class="ww-profile-meta">${getUserLabel(this._session).replace(/</g, '&lt;')}</div>
-              <a class="ww-profile-item" href="${SSO_ORIGIN}" rel="noopener">WEEBWE ID</a>
+              <a class="ww-profile-item" href="${MY_ORIGIN}" rel="noopener">Go ID Кабінет</a>
               <button type="button" class="ww-profile-item ww-profile-item--danger" data-action="logout">Вийти</button>
             </div>
           </div>
         `
         : `
-          <button type="button" class="weebwe-login-btn" data-action="login" aria-label="Go WiD">
+          <button type="button" class="weebwe-login-btn" data-action="login" aria-label="Go ID">
+            <span>Go</span>
             <span class="weebwe-login-btn__mark" aria-hidden="true">
               <img src="${ASSETS_BASE}/brand/logo.svg" alt="" />
             </span>
-            <span>Go WiD</span>
+            <span>ID</span>
           </button>
         `;
 
@@ -264,237 +248,93 @@
 
       this.innerHTML = `
         <style>
-          weebwe-header {
-            display: block;
-            position: relative;
-            z-index: 40;
-          }
+          weebwe-header { display: block; position: relative; z-index: 40; }
           .ww-hdr {
-            height: var(--weebwe-header-h, 56px);
-            padding: 0 14px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
+            height: var(--weebwe-header-h, 56px); padding: 0 14px;
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
             background: var(--weebwe-surface, rgba(255, 255, 255, 0.92));
             border-bottom: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.1));
             backdrop-filter: blur(12px);
           }
-          .ww-hdr-left {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            min-width: 0;
-          }
+          .ww-hdr-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
           .ww-icon-btn {
-            width: 36px;
-            height: 36px;
-            border-radius: 11px;
+            width: 36px; height: 36px; border-radius: 11px;
             border: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.1));
-            background: transparent;
-            color: var(--weebwe-ink, #0F172A);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            flex-shrink: 0;
+            background: transparent; color: var(--weebwe-ink, #0F172A);
+            display: inline-flex; align-items: center; justify-content: center;
+            cursor: pointer; flex-shrink: 0;
           }
-          .ww-icon-btn:hover {
-            border-color: var(--weebwe-brand, #0094FE);
-            color: var(--weebwe-brand, #0094FE);
-          }
+          .ww-icon-btn:hover { border-color: var(--weebwe-brand, #0094FE); color: var(--weebwe-brand, #0094FE); }
           .ww-brand-link {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            text-decoration: none;
-            color: var(--weebwe-ink, #0F172A);
-            font-weight: 700;
-            font-size: 15px;
-            letter-spacing: -0.01em;
-            white-space: nowrap;
+            display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+            color: var(--weebwe-ink, #0F172A); font-weight: 700; font-size: 15px;
+            letter-spacing: -0.01em; white-space: nowrap;
           }
-          .ww-brand-logo {
-            width: 28px;
-            height: 28px;
-            display: block;
-            flex-shrink: 0;
-          }
-          .ww-hdr-right {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-shrink: 0;
-          }
-          .weebwe-login-btn__mark {
-            width: 20px;
-            height: 20px;
-            border-radius: 999px;
-            background: #FFFFFF;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-            overflow: hidden;
-          }
-          .weebwe-login-btn__mark img {
-            width: 16px;
-            height: 16px;
-            display: block;
-          }
+          .ww-brand-logo { width: 28px; height: 28px; display: block; flex-shrink: 0; }
+          .ww-hdr-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
           .ww-lang-switch {
-            display: inline-flex;
-            align-items: center;
-            padding: 2px;
-            border-radius: 999px;
+            display: inline-flex; align-items: center; padding: 2px; border-radius: 999px;
             border: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.1));
             background: rgba(15, 23, 42, 0.03);
           }
           .ww-lang-btn {
-            border: none;
-            background: transparent;
-            color: var(--weebwe-muted, #475569);
-            font-size: 11px;
-            font-weight: 700;
-            padding: 4px 8px;
-            border-radius: 999px;
-            cursor: pointer;
+            border: none; background: transparent; color: var(--weebwe-muted, #475569);
+            font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 999px; cursor: pointer;
           }
-          .ww-lang-btn.is-active {
-            background: var(--weebwe-brand, #0094FE);
-            color: #FFFFFF;
-          }
-          .ww-profile-wrap {
-            position: relative;
-          }
+          .ww-lang-btn.is-active { background: var(--weebwe-brand, #0094FE); color: #FFFFFF; }
+          .ww-profile-wrap { position: relative; }
           .ww-avatar-btn {
-            width: 36px;
-            height: 36px;
-            border-radius: 999px;
+            width: 36px; height: 36px; border-radius: 999px;
             border: 1.5px solid var(--weebwe-champagne, #F4DFB8);
-            background: var(--weebwe-brand, #0094FE);
-            color: #FFFFFF;
-            font-weight: 700;
-            font-size: 13px;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+            background: var(--weebwe-brand, #0094FE); color: #FFFFFF;
+            font-weight: 700; font-size: 13px; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center;
           }
           .ww-profile-menu {
-            display: none;
-            position: absolute;
-            top: calc(100% + 8px);
-            right: 0;
-            min-width: 196px;
-            padding: 6px;
-            border-radius: 14px;
-            background: #FFFFFF;
+            display: none; position: absolute; top: calc(100% + 8px); right: 0; min-width: 196px;
+            padding: 6px; border-radius: 14px; background: #FFFFFF;
             border: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.12));
-            box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.22);
-            z-index: 60;
-            flex-direction: column;
-            gap: 2px;
+            box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.22); z-index: 60;
+            flex-direction: column; gap: 2px;
           }
-          .ww-profile-menu.is-open {
-            display: flex;
-          }
+          .ww-profile-menu.is-open { display: flex; }
           .ww-profile-meta {
-            padding: 8px 10px;
-            font-size: 12px;
-            font-weight: 600;
+            padding: 8px 10px; font-size: 12px; font-weight: 600;
             color: var(--weebwe-muted, #475569);
             border-bottom: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.08));
-            margin-bottom: 2px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
           }
           .ww-profile-item {
-            display: flex;
-            align-items: center;
-            width: 100%;
-            padding: 8px 10px;
-            border: none;
-            border-radius: 10px;
-            background: transparent;
-            color: var(--weebwe-ink, #0F172A);
-            font-size: 13px;
-            font-weight: 600;
-            text-decoration: none;
-            text-align: left;
-            cursor: pointer;
+            display: flex; align-items: center; width: 100%; padding: 8px 10px;
+            border: none; border-radius: 10px; background: transparent;
+            color: var(--weebwe-ink, #0F172A); font-size: 13px; font-weight: 600;
+            text-decoration: none; text-align: left; cursor: pointer;
           }
-          .ww-profile-item:hover {
-            background: rgba(0, 148, 254, 0.08);
-            color: var(--weebwe-brand, #0094FE);
-          }
-          .ww-profile-item--danger {
-            color: #DC2626;
-          }
-          .ww-profile-item--danger:hover {
-            background: rgba(220, 38, 38, 0.08);
-            color: #DC2626;
-          }
-          .ww-backdrop {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(15, 23, 42, 0.35);
-            z-index: 45;
-          }
-          .ww-backdrop.is-open {
-            display: block;
-          }
+          .ww-profile-item:hover { background: rgba(0, 148, 254, 0.08); color: var(--weebwe-brand, #0094FE); }
+          .ww-profile-item--danger { color: #DC2626; }
+          .ww-profile-item--danger:hover { background: rgba(220, 38, 38, 0.08); color: #DC2626; }
+          .ww-backdrop { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.35); z-index: 45; }
+          .ww-backdrop.is-open { display: block; }
           .ww-drawer {
-            position: fixed;
-            top: 0;
-            left: 0;
-            bottom: 0;
-            width: min(280px, 84vw);
-            background: #FFFFFF;
-            border-right: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.12));
-            box-shadow: 0 20px 45px -15px rgba(15, 23, 42, 0.28);
-            z-index: 50;
-            transform: translateX(-100%);
-            transition: transform 0.22s ease;
-            display: flex;
-            flex-direction: column;
+            position: fixed; top: 0; left: 0; bottom: 0; width: min(280px, 84vw);
+            background: #FFFFFF; border-right: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.12));
+            box-shadow: 0 20px 45px -15px rgba(15, 23, 42, 0.28); z-index: 50;
+            transform: translateX(-100%); transition: transform 0.22s ease;
+            display: flex; flex-direction: column;
           }
-          .ww-drawer.is-open {
-            transform: translateX(0);
-          }
+          .ww-drawer.is-open { transform: translateX(0); }
           .ww-drawer-head {
-            height: var(--weebwe-header-h, 56px);
-            padding: 0 14px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
+            height: var(--weebwe-header-h, 56px); padding: 0 14px;
+            display: flex; align-items: center; justify-content: space-between;
             border-bottom: 1px solid var(--weebwe-border, rgba(15, 23, 42, 0.1));
-            font-weight: 700;
-            font-size: 14px;
+            font-weight: 700; font-size: 14px;
           }
-          .ww-drawer-list {
-            padding: 10px;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            overflow-y: auto;
-          }
+          .ww-drawer-list { padding: 10px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
           .ww-drawer-link {
-            display: flex;
-            align-items: center;
-            padding: 10px 12px;
-            border-radius: 11px;
-            text-decoration: none;
-            color: var(--weebwe-ink, #0F172A);
-            font-size: 14px;
-            font-weight: 600;
+            display: flex; align-items: center; padding: 10px 12px; border-radius: 11px;
+            text-decoration: none; color: var(--weebwe-ink, #0F172A); font-size: 14px; font-weight: 600;
           }
-          .ww-drawer-link:hover {
-            background: rgba(0, 148, 254, 0.08);
-            color: var(--weebwe-brand, #0094FE);
-          }
+          .ww-drawer-link:hover { background: rgba(0, 148, 254, 0.08); color: var(--weebwe-brand, #0094FE); }
         </style>
 
         <header class="ww-hdr">
@@ -511,7 +351,6 @@
               <span>${title}</span>
             </a>
           </div>
-
           <div class="ww-hdr-right">
             ${langsHtml}
             ${authHtml}
@@ -592,4 +431,3 @@
     customElements.define('weebwe-header', WeebweHeader);
   }
 })();
-
