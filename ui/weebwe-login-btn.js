@@ -1,5 +1,5 @@
 (function () {
-  const SSO_ORIGIN = 'https://sso.weebwe.com';
+  const GOWID_ORIGIN = 'https://gowid.weebwe.com';
   const STYLE_ID = 'weebwe-login-btn-styles';
 
   const LOGO_SVG =
@@ -79,7 +79,7 @@
       '<span>ID</span>';
 
     btn.addEventListener('click', () => {
-      const clientId = (project || 'public').trim();
+      const clientId = (project || 'weebwe').trim();
       if (window.WeebweAuth && typeof window.WeebweAuth.signIn === 'function') {
         window.WeebweAuth.signIn(clientId, (session) => {
           btn.dispatchEvent(new CustomEvent('weebwe-login-success', {
@@ -90,8 +90,9 @@
         });
         return;
       }
-      const targetReturn = redirectUri || window.location.href;
-      const url = `${SSO_ORIGIN}/auth/?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(targetReturn)}`;
+      const lang = (document.documentElement.lang || 'uk').toLowerCase();
+      const origin = encodeURIComponent(redirectUri || window.location.origin);
+      const url = `${GOWID_ORIGIN}/?project=${encodeURIComponent(clientId)}&origin=${origin}&lang=${encodeURIComponent(lang)}`;
       window.location.assign(url);
     });
 
@@ -113,7 +114,7 @@
     }
 
     _render() {
-      const project = this.getAttribute('project') || 'public';
+      const project = this.getAttribute('project') || 'weebwe';
       const redirectUri = this.getAttribute('redirect-uri') || '';
       this.innerHTML = '';
       this.appendChild(createButtonElement(project, redirectUri));
@@ -125,7 +126,7 @@
     root.querySelectorAll('[data-weebwe-login]').forEach((el) => {
       if (el.dataset.weebweBound === '1') return;
       el.dataset.weebweBound = '1';
-      const project = el.getAttribute('data-project') || el.getAttribute('data-weebwe-login') || 'public';
+      const project = el.getAttribute('data-project') || el.getAttribute('data-weebwe-login') || 'weebwe';
       const redirectUri = el.getAttribute('data-redirect-uri') || '';
       const btn = createButtonElement(project, redirectUri);
       el.replaceWith(btn);
