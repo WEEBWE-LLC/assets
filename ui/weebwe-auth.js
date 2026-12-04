@@ -26,6 +26,46 @@
     } catch {}
   }
 
+  function parseJwtExp(token) {
+    try {
+      const parts = String(token || '').split('.');
+      if (parts.length !== 3) return 0;
+      const clean = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(clean.padEnd(Math.ceil(clean.length / 4) * 4, '=')));
+      return Number(payload.exp || 0);
+    } catch {
+      return 0;
+    }
+  }
+
+  async function getToken(project = 'weebwe') {
+    const current = readSession();
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (current?.idToken && current?.project === project && parseJwtExp(current.idToken) > nowSec + 60) {
+      return current.idToken;
+    }
+    try {
+      const res = await fetch(`${GOWID_ORIGIN}/api/token?project=${encodeURIComponent(project)}`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.ok && data.idToken) {
+        const nextSession = {
+          ...(current || {}),
+          project,
+          idToken: data.idToken,
+          user: current?.user || { login: data.login, handle: data.login }
+        };
+        writeSession(nextSession);
+        return data.idToken;
+      }
+    } catch {}
+    return null;
+  }
+
   function closeModal(resultSession = null) {
     if (activeBackdrop && activeBackdrop.parentNode) {
       activeBackdrop.parentNode.removeChild(activeBackdrop);
@@ -93,7 +133,8 @@
 
     const frame = document.createElement('iframe');
     const lang = (document.documentElement.lang || 'uk').toLowerCase();
-    const url = `${GOWID_EMBED_URL}?project=${encodeURIComponent(project)}&lang=${encodeURIComponent(lang)}`;
+    const origin = encodeURIComponent(window.location.origin);
+    const url = `${GOWID_EMBED_URL}?project=${encodeURIComponent(project)}&origin=${origin}&lang=${encodeURIComponent(lang)}`;
 
     frame.src = url;
     frame.title = 'WEEBWE Go ID';
@@ -101,7 +142,7 @@
     frame.style.cssText = [
       'width:100%',
       'max-width:416px',
-      'height:460px',
+      'height:480px',
       'max-height:92dvh',
       'border:0',
       'border-radius:24px',
@@ -118,8 +159,14 @@
     });
   }
 
-  function signOut() {
+  async function signOut() {
     writeSession(null);
+    try {
+      await fetch(`${GOWID_ORIGIN}/api/logout`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+    } catch {}
     window.dispatchEvent(
       new CustomEvent('weebwe-auth-change', { detail: { session: null } })
     );
@@ -127,7 +174,9 @@
 
   window.WeebweAuth = {
     getSession: readSession,
+    getToken,
     signIn,
-    signOut
+    signOut,
+    clearSession: signOut
   };
 })();
