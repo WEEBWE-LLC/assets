@@ -5,6 +5,8 @@ const ALLOWED_HOSTS = new Set([
   'app.weebwe.com'
 ]);
 
+const ALLOWED_DESTS = new Set(['style', 'script', 'empty', 'image', 'font']);
+
 function isWeebweHost(host) {
   if (!host) return false;
   const clean = host.toLowerCase().replace(/:\d+$/, '');
@@ -37,6 +39,11 @@ function hasAllowedSource(request) {
     } catch {}
   }
 
+  const dest = request.headers.get('Sec-Fetch-Dest') || '';
+  if (ALLOWED_DESTS.has(dest)) {
+    return true;
+  }
+
   return false;
 }
 
@@ -54,86 +61,32 @@ function errorPage(status = 403, subtitle = 'WEEBWE') {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${safeCode} — WEEBWE</title>
   <style>
-    :root {
-      --ww-blue: #0094FE;
-      --ww-white: #FFFFFF;
-    }
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    :root { --ww-blue: #0094FE; --ww-white: #FFFFFF; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      height: 100dvh;
-      width: 100%;
-      overflow: hidden;
-      background: var(--ww-blue);
-      color: var(--ww-white);
+      height: 100dvh; width: 100%; overflow: hidden;
+      background: var(--ww-blue); color: var(--ww-white);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
     .ww-err {
-      height: 100dvh;
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 20px;
-      padding: 24px;
-      text-align: center;
+      height: 100dvh; width: 100%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center;
     }
     .ww-err__badge {
-      width: 96px;
-      height: 96px;
-      border-radius: 28px;
-      background: var(--ww-white);
-      color: var(--ww-blue);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      width: 96px; height: 96px; border-radius: 28px;
+      background: var(--ww-white); color: var(--ww-blue);
+      display: flex; align-items: center; justify-content: center;
       box-shadow: 0 20px 44px -12px rgba(0, 32, 74, 0.35);
     }
-    .ww-err__badge svg {
-      width: 64px;
-      height: 64px;
-      display: block;
-    }
-    .ww-err__code {
-      font-size: clamp(56px, 12vw, 92px);
-      font-weight: 800;
-      letter-spacing: -0.04em;
-      line-height: 1;
-    }
-    .ww-err__label {
-      font-size: 16px;
-      font-weight: 600;
-      opacity: 0.92;
-      letter-spacing: 0.02em;
-    }
+    .ww-err__badge svg { width: 64px; height: 64px; display: block; }
+    .ww-err__code { font-size: clamp(56px, 12vw, 92px); font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
+    .ww-err__label { font-size: 16px; font-weight: 600; opacity: 0.92; letter-spacing: 0.02em; }
     .ww-err__btn {
-      margin-top: 6px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      height: 42px;
-      padding: 0 22px;
-      border-radius: 12px;
-      border: 1.5px solid var(--ww-white);
-      background: transparent;
-      color: var(--ww-white);
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 700;
-      text-decoration: none;
-      transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
-    }
-    .ww-err__btn:hover {
-      background: var(--ww-white);
-      color: var(--ww-blue);
-    }
-    .ww-err__btn:active {
-      transform: scale(0.97);
+      margin-top: 6px; display: inline-flex; align-items: center; justify-content: center;
+      height: 42px; padding: 0 22px; border-radius: 12px; border: 1.5px solid var(--ww-white);
+      background: transparent; color: var(--ww-white); font-family: inherit;
+      font-size: 14px; font-weight: 700; text-decoration: none;
     }
   </style>
 </head>
