@@ -43,7 +43,6 @@ function rsComputeEc(data, ecLen) {
   return res;
 }
 
-// Параметри для ECC Level M (версії 1..8, одноблокові та двоблокові)
 const VERSIONS_M = [
   null,
   { ver: 1, total: 26, data: 16, ecPerBlock: 10, blocks: [16] },
@@ -53,7 +52,9 @@ const VERSIONS_M = [
   { ver: 5, total: 134, data: 86, ecPerBlock: 24, blocks: [43, 43] },
   { ver: 6, total: 172, data: 108, ecPerBlock: 16, blocks: [27, 27, 27, 27] },
   { ver: 7, total: 196, data: 124, ecPerBlock: 18, blocks: [31, 31, 31, 31] },
-  { ver: 8, total: 242, data: 154, ecPerBlock: 22, blocks: [38, 38, 39, 39] }
+  { ver: 8, total: 242, data: 154, ecPerBlock: 22, blocks: [38, 38, 39, 39] },
+  { ver: 9, total: 292, data: 182, ecPerBlock: 22, blocks: [36, 36, 36, 37, 37] },
+  { ver: 10, total: 346, data: 216, ecPerBlock: 26, blocks: [43, 43, 43, 43, 44] }
 ];
 
 const ALIGN_POS = [
@@ -65,10 +66,12 @@ const ALIGN_POS = [
   [6, 30],
   [6, 34],
   [6, 22, 38],
-  [6, 24, 42]
+  [6, 24, 42],
+  [6, 26, 46],
+  [6, 28, 50]
 ];
 
-// Готові 15-бітні format info для ECC M (00) і масок 0..7
+// 15-bit Format Info для ECC Level M (00) і масок 0..7
 const FORMAT_M = [
   0x5412, 0x5125, 0x5e7c, 0x5b4b,
   0x45f9, 0x40ce, 0x4f97, 0x4aa0
@@ -76,8 +79,22 @@ const FORMAT_M = [
 
 const VERSION_BITS = [
   null, null, null, null, null, null, null,
-  0x07c94, 0x085bc
+  0x07c94, 0x085bc, 0x09a99, 0x0a4d3
 ];
+
+function maskBit(maskId, r, c) {
+  switch (maskId) {
+    case 0: return (r + c) % 2 === 0;
+    case 1: return r % 2 === 0;
+    case 2: return c % 3 === 0;
+    case 3: return (r + c) % 3 === 0;
+    case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+    case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
+    case 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+    case 7: return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+    default: return false;
+  }
+}
 
 function encodeCodewords(text) {
   const bytes = new TextEncoder().encode(String(text));
@@ -140,9 +157,9 @@ function encodeCodewords(text) {
   return { ver: spec.ver, codewords: finalBytes };
 }
 
-function buildMatrix(ver, codewords) {
+function createBaseMatrix(ver) {
   const size = ver * 4 + 17;
-  const mod = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
+  const mod = Array.from({ length: size }, () => new Int8Array(size).fill(0));
   const reserved = Array.from({ length: size }, () => new Uint8Array(size));
 
   const setFixed = (r, c, val) => {
@@ -191,8 +208,8 @@ function buildMatrix(ver, codewords) {
   setFixed(size - 8, 8, 1);
 
   for (let i = 0; i < 9; i += 1) {
-    if (!reserved[8][i]) reserved[8][i] = 1;
-    if (!reserved[i][8]) reserved[i][8] = 1;
+    reserved[8][i] = 1;
+    reserved[i][8] = 1;
   }
   for (let i = 0; i < 8; i += 1) {
     reserved[8][size - 1 - i] = 1;
@@ -210,7 +227,13 @@ function buildMatrix(ver, codewords) {
     }
   }
 
-  // Заповнення даними (маска 0: (r + c) % 2 === 0)
+  return { size, mod, reserved };
+}
+
+function applyMaskAndFormat(baseMod, reserved, codewords, maskId) {
+  const size = baseMod.length;
+  const mod = baseMod.map((row) => Int8Array.from(row));
+
   let bitIdx = 0;
   const totalBits = codewords.length * 8;
   let dirUp = true;
@@ -227,14 +250,14 @@ function buildMatrix(ver, codewords) {
           bit = (codewords[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1;
           bitIdx += 1;
         }
-        if ((r + c) % 2 === 0) bit ^= 1;
+        if (maskBit(maskId, r, c)) bit ^= 1;
         mod[r][c] = bit;
       }
     }
     dirUp = !dirUp;
   }
 
-  const fmt = FORMAT_M[0];
+  const fmt = FORMAT_M[maskId];
   for (let i = 0; i < 15; i += 1) {
     const bit = (fmt >>> i) & 1;
     if (i < 6) mod[8][i] = bit;
@@ -249,15 +272,104 @@ function buildMatrix(ver, codewords) {
   return mod;
 }
 
+function evaluatePenalty(mod) {
+  const size = mod.length;
+  let score = 0;
+  let darkCount = 0;
+
+  for (let r = 0; r < size; r += 1) {
+    let runColor = mod[r][0];
+    let runLen = 1;
+    for (let c = 0; c < size; c += 1) {
+      if (mod[r][c] === 1) darkCount += 1;
+      if (c > 0) {
+        if (mod[r][c] === runColor) {
+          runLen += 1;
+          if (runLen === 5) score += 3;
+          else if (runLen > 5) score += 1;
+        } else {
+          runColor = mod[r][c];
+          runLen = 1;
+        }
+      }
+      if (r < size - 1 && c < size - 1) {
+        const v = mod[r][c];
+        if (v === mod[r][c + 1] && v === mod[r + 1][c] && v === mod[r + 1][c + 1]) {
+          score += 3;
+        }
+      }
+      if (c <= size - 11) {
+        const p =
+          mod[r][c] === 1 && mod[r][c + 1] === 0 && mod[r][c + 2] === 1 &&
+          mod[r][c + 3] === 1 && mod[r][c + 4] === 1 && mod[r][c + 5] === 0 &&
+          mod[r][c + 6] === 1;
+        if (p) {
+          const leftWhite = c >= 4 && !mod[r][c - 1] && !mod[r][c - 2] && !mod[r][c - 3] && !mod[r][c - 4];
+          const rightWhite = !mod[r][c + 7] && !mod[r][c + 8] && !mod[r][c + 9] && !mod[r][c + 10];
+          if (leftWhite || rightWhite) score += 40;
+        }
+      }
+    }
+  }
+
+  for (let c = 0; c < size; c += 1) {
+    let runColor = mod[0][c];
+    let runLen = 1;
+    for (let r = 1; r < size; r += 1) {
+      if (mod[r][c] === runColor) {
+        runLen += 1;
+        if (runLen === 5) score += 3;
+        else if (runLen > 5) score += 1;
+      } else {
+        runColor = mod[r][c];
+        runLen = 1;
+      }
+      if (r <= size - 11) {
+        const p =
+          mod[r][c] === 1 && mod[r + 1][c] === 0 && mod[r + 2][c] === 1 &&
+          mod[r + 3][c] === 1 && mod[r + 4][c] === 1 && mod[r + 5][c] === 0 &&
+          mod[r + 6][c] === 1;
+        if (p) {
+          const topWhite = r >= 4 && !mod[r - 1][c] && !mod[r - 2][c] && !mod[r - 3][c] && !mod[r - 4][c];
+          const botWhite = !mod[r + 7][c] && !mod[r + 8][c] && !mod[r + 9][c] && !mod[r + 10][c];
+          if (topWhite || botWhite) score += 40;
+        }
+      }
+    }
+  }
+
+  const percent = (darkCount * 100) / (size * size);
+  const prev5 = Math.floor(percent / 5) * 5;
+  const next5 = prev5 + 5;
+  score += Math.min(Math.abs(prev5 - 50) / 5, Math.abs(next5 - 50) / 5) * 10;
+
+  return score;
+}
+
+function buildBestMatrix(ver, codewords) {
+  const { mod, reserved } = createBaseMatrix(ver);
+  let bestMatrix = null;
+  let bestScore = Infinity;
+
+  for (let maskId = 0; maskId < 8; maskId += 1) {
+    const candidate = applyMaskAndFormat(mod, reserved, codewords, maskId);
+    const score = evaluatePenalty(candidate);
+    if (score < bestScore) {
+      bestScore = score;
+      bestMatrix = candidate;
+    }
+  }
+  return bestMatrix;
+}
+
 export function drawQrCanvas(canvas, payload) {
   if (!canvas || !payload) return;
   const { ver, codewords } = encodeCodewords(payload);
-  const matrix = buildMatrix(ver, codewords);
+  const matrix = buildBestMatrix(ver, codewords);
   const count = matrix.length;
   const quiet = 4;
   const total = count + quiet * 2;
-  const size = 168;
-  const scale = Math.max(2, Math.floor(size / total));
+  const scale = 5;
   const realSize = scale * total;
 
   canvas.width = realSize;
